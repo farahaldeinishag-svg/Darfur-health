@@ -10,6 +10,7 @@ type Facility = {
 }
 const types = ['hospital', 'clinic', 'pharmacy', 'laboratory', 'home_care', 'blood_service', 'other']
 type ProviderApplication = { user_id: string; email: string; status: 'pending' | 'approved' | 'rejected'; requested_at: string }
+type SupportRequest = { id: string; user_id: string; region_id: number | null; request_type: string; contact_phone: string | null; locality: string | null; details: string; status: 'received' | 'in_review' | 'referred' | 'closed'; created_at: string }
 const copy = {
   ar: {
     home: 'الرئيسية', directory: 'الدليل الصحي', provider: 'مقدمو الخدمات', admin: 'الإدارة',
@@ -27,6 +28,7 @@ const copy = {
     noAccount: 'سجّل الدخول لإرسال طلب أو متابعة مرافقك.', safety: 'المعلومات يقدمها المجتمع، ولا تظهر المرافق للعامة إلا بعد مراجعتها واعتمادها.',
     setup: 'الاتصال بقاعدة البيانات غير مكتمل. أضف بيانات Supabase في ملف .env المحلي.',
     loading: 'جارٍ التحميل…', language: 'English', call: 'اتصال', all: 'الكل',
+    support: 'طلب مساعدة صحية', requestType: 'نوع المساعدة', medical_guidance: 'إرشاد صحي عام', medicine_access: 'الحصول على دواء', facility_referral: 'الإحالة إلى مرفق صحي', transport: 'مساعدة في النقل', details: 'اشرح طلبك باختصار', sendSupport: 'إرسال طلب المساعدة', mySupport: 'طلبات المساعدة الخاصة بي', supportQueue: 'طلبات المساعدة المجتمعية', received: 'تم الاستلام', in_review: 'قيد المتابعة', referred: 'تمت الإحالة', closed: 'مغلق',
     hospital: 'مستشفى', clinic: 'عيادة', pharmacy: 'صيدلية', laboratory: 'مختبر', home_care: 'رعاية منزلية', blood_service: 'خدمات الدم', other: 'أخرى'
   },
   en: {
@@ -45,13 +47,14 @@ const copy = {
     noAccount: 'Sign in to submit or manage your facilities.', safety: 'Information is community-submitted. Facilities appear publicly only after review and approval.',
     setup: 'Database connection is not configured. Add Supabase settings to your local .env file.',
     loading: 'Loading…', language: 'العربية', call: 'Call', all: 'All',
+    support: 'Health support request', requestType: 'Type of support', medical_guidance: 'General health guidance', medicine_access: 'Medicine access', facility_referral: 'Facility referral', transport: 'Transport assistance', details: 'Briefly describe your request', sendSupport: 'Send support request', mySupport: 'My support requests', supportQueue: 'Community support requests', received: 'Received', in_review: 'In review', referred: 'Referred', closed: 'Closed',
     hospital: 'Hospital', clinic: 'Clinic', pharmacy: 'Pharmacy', laboratory: 'Laboratory', home_care: 'Home care', blood_service: 'Blood service', other: 'Other'
   }
 }
 export default function App() {
   const [lang, setLang] = useState<'ar' | 'en'>('ar')
   const t = copy[lang]
-  const [page, setPage] = useState<'home' | 'directory' | 'provider' | 'admin'>('home')
+  const [page, setPage] = useState<'home' | 'directory' | 'provider' | 'admin' | 'support'>('home')
   const [regions, setRegions] = useState<Region[]>([])
   const [facilities, setFacilities] = useState<Facility[]>([])
   const [mine, setMine] = useState<Facility[]>([])
@@ -66,6 +69,8 @@ export default function App() {
   const [otpSent, setOtpSent] = useState(false)
   const [providerApplication, setProviderApplication] = useState<ProviderApplication | null>(null)
   const [providerQueue, setProviderQueue] = useState<ProviderApplication[]>([])
+  const [mySupport, setMySupport] = useState<SupportRequest[]>([])
+  const [supportQueue, setSupportQueue] = useState<SupportRequest[]>([])
   const [mobileMenu, setMobileMenu] = useState(false)
 
   async function refresh() {
@@ -79,23 +84,27 @@ export default function App() {
     setLoading(false)
   }
   async function loadPrivate(currentUser: any) {
-    if (!supabase || !currentUser) { setMine([]); setPending([]); setProviderApplication(null); setProviderQueue([]); setIsAdmin(false); return }
-    const [{ data: own }, { data: role }, { data: provider }] = await Promise.all([
+    if (!supabase || !currentUser) { setMine([]); setPending([]); setProviderApplication(null); setProviderQueue([]); setMySupport([]); setSupportQueue([]); setIsAdmin(false); return }
+    const [{ data: own }, { data: role }, { data: provider }, { data: support }] = await Promise.all([
       supabase.from('health_facilities').select('*').eq('owner_id', currentUser.id).order('created_at', { ascending: false }),
       supabase.from('admin_roles').select('user_id').eq('user_id', currentUser.id).maybeSingle(),
-      supabase.from('provider_applications').select('*').eq('user_id', currentUser.id).maybeSingle()
+      supabase.from('provider_applications').select('*').eq('user_id', currentUser.id).maybeSingle(),
+      supabase.from('health_support_requests').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: false })
     ])
     setMine(own || [])
     setProviderApplication(provider || null)
+    setMySupport(support || [])
     setIsAdmin(Boolean(role))
     if (role) {
-      const [{ data }, { data: applicants }] = await Promise.all([
+      const [{ data }, { data: applicants }, { data: requests }] = await Promise.all([
         supabase.from('health_facilities').select('*').order('created_at', { ascending: false }),
-        supabase.from('provider_applications').select('*').eq('status', 'pending').order('requested_at')
+        supabase.from('provider_applications').select('*').eq('status', 'pending').order('requested_at'),
+        supabase.from('health_support_requests').select('*').order('created_at', { ascending: false })
       ])
       setPending(data || [])
       setProviderQueue(applicants || [])
-    } else { setPending([]); setProviderQueue([]) }
+      setSupportQueue(requests || [])
+    } else { setPending([]); setProviderQueue([]); setSupportQueue([]) }
   }
   useEffect(() => {
     refresh()
@@ -170,6 +179,21 @@ export default function App() {
     setMessage(error?.message || (lang === 'ar' ? 'تم إرسال الطلب للمراجعة.' : 'Submission sent for review.'))
     if (!error) { form.reset(); loadPrivate(user) }
   }
+  async function submitSupport(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!supabase || !user) { setMessage(lang === 'ar' ? 'سجّل الدخول أولاً لإرسال طلب المساعدة.' : 'Please sign in before sending a support request.'); return }
+    const form = e.currentTarget
+    const d = new FormData(form)
+    const { error } = await supabase.from('health_support_requests').insert({ user_id: user.id, region_id: d.get('region_id') ? Number(d.get('region_id')) : null, request_type: d.get('request_type'), contact_phone: d.get('contact_phone'), locality: d.get('locality'), details: d.get('details'), status: 'received' })
+    setMessage(error?.message || (lang === 'ar' ? 'وصل طلبك. سيقوم فريق المنصة بمراجعته.' : 'Your request has been received for review.'))
+    if (!error) { form.reset(); loadPrivate(user) }
+  }
+  async function updateSupportStatus(id: string, status: SupportRequest['status']) {
+    if (!supabase) return
+    const { error } = await supabase.from('health_support_requests').update({ status, updated_at: new Date().toISOString() }).eq('id', id)
+    setMessage(error?.message || (lang === 'ar' ? 'تم تحديث حالة طلب المساعدة.' : 'Support request status updated.'))
+    if (!error) loadPrivate(user)
+  }
   async function reviewFacility(id: string, action: 'approved' | 'rejected', note: string) {
     if (!supabase) return
     const { error } = await supabase.rpc('review_health_facility', { p_facility_id: id, p_action: action, p_note: note })
@@ -183,7 +207,7 @@ export default function App() {
   const nav = (target: typeof page, label: string) => <button className={page === target ? 'nav-link active' : 'nav-link'} onClick={() => { setPage(target); setMobileMenu(false) }}>{label}</button>
   return <div className="app" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
     <header className="topbar"><a className="brand" onClick={() => setPage('home')}><span className="brand-icon"><HeartPulse size={24}/></span><span>DARFUR <b>HEALTH</b><small>صحة دارفور</small></span></a>
-      <nav className={mobileMenu ? 'nav open' : 'nav'}>{nav('home', t.home)}{nav('directory', t.directory)}{nav('provider', t.provider)}{isAdmin && nav('admin', t.admin)}</nav>
+      <nav className={mobileMenu ? 'nav open' : 'nav'}>{nav('home', t.home)}{nav('directory', t.directory)}{nav('support', t.support)}{nav('provider', t.provider)}{isAdmin && nav('admin', t.admin)}</nav>
       <div className="header-actions"><button className="language" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}><Globe size={17}/>{t.language}</button>{user ? <button className="icon-button" title={t.logout} onClick={() => supabase?.auth.signOut()}><LogOut size={19}/></button> : <button className="login-button" onClick={() => setPage('provider')}><LogIn size={17}/>{t.login}</button>}<button className="icon-button menu-button" onClick={() => setMobileMenu(!mobileMenu)}>{mobileMenu ? <X/> : <Menu/>}</button></div>
     </header>
     {!isSupabaseConfigured && <div className="notice">{t.setup}</div>}
@@ -194,7 +218,8 @@ export default function App() {
     {page === 'directory' && <main className="content"><div className="section-heading"><div><span className="eyebrow">{lang === 'ar' ? 'اعثر على الرعاية' : 'FIND CARE'}</span><h1>{t.directoryTitle}</h1></div><span className="result-count">{filtered.length} {lang === 'ar' ? 'نتيجة' : 'results'}</span></div><div className="filters"><label className="searchbox"><Search/><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t.search}/></label><select value={regionFilter} onChange={e => setRegionFilter(e.target.value)}><option value="">{t.allRegions}</option>{regions.map(r => <option key={r.id} value={r.id}>{lang === 'ar' ? r.name_ar : r.name_en}</option>)}</select><select value={typeFilter} onChange={e => setTypeFilter(e.target.value)}><option value="">{t.allTypes}</option>{types.map(x => <option key={x} value={x}>{t[x as keyof typeof t]}</option>)}</select></div>
       {loading ? <p className="empty">{t.loading}</p> : filtered.length === 0 ? <div className="empty-state"><Building2 size={42}/><h3>{t.empty}</h3><p>{t.safety}</p></div> : <div className="facility-grid">{filtered.map(f => <article className="facility-card" key={f.id}><div className="facility-icon"><Building2/></div><span className="type-tag">{t[f.facility_type as keyof typeof t] || f.facility_type}</span><h3>{lang === 'ar' ? f.name_ar : f.name_en || f.name_ar}</h3><p><MapPin size={15}/>{regionName(f.region_id)}{f.locality ? ' · ' + f.locality : ''}</p>{(lang === 'ar' ? f.description_ar : f.description_en) && <p className="description">{lang === 'ar' ? f.description_ar : f.description_en}</p>}{f.phone && <a className="call-link" href={'tel:' + f.phone}><Phone size={16}/>{t.call}</a>}</article>)}</div>}</main>}
     {page === 'provider' && <main className="content narrow"><span className="eyebrow">{lang === 'ar' ? 'بوابة المرضى ومقدمي الخدمات' : 'PATIENT & PROVIDER PORTAL'}</span><h1>{t.provider}</h1>{!user ? <div className="panel"><h2>{lang === 'ar' ? 'دخول المرضى ومقدمي الخدمات' : 'Patient and provider sign-in'}</h2><p>{lang === 'ar' ? 'أدخل بريدك الإلكتروني لاستلام رمز التحقق. يمكن للمرضى استخدام الحساب مباشرة.' : 'Enter your email to receive a verification code. Patients can use the account immediately.'}</p><form onSubmit={authenticate} className="form-grid"><label>{t.email}<input name="email" type="email" autoComplete="email" required/></label>{otpSent && <label>{t.otp}<input name="token" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} minLength={6} required/></label>}<button className="primary full" type="submit">{otpSent ? t.verifyOtp : t.sendOtp}</button></form>{otpSent && <button className="text-button" onClick={() => setOtpSent(false)}>{t.resendOtp}</button>}<div className="divider-text">{lang === 'ar' ? 'دخول المدير' : 'Administrator access'}</div><button className="secondary full" onClick={signInAdminWithGoogle}><Globe size={18}/> {lang === 'ar' ? 'الدخول مباشرة باستخدام Google' : 'Continue with Google'}</button></div> : <>{!isAdmin && providerApplication?.status !== 'approved' ? <div className="panel"><h2>{lang === 'ar' ? 'حساب المريض' : 'Patient account'}</h2><p>{providerApplication?.status === 'pending' ? (lang === 'ar' ? 'طلب تفعيل صفة مقدم الخدمة قيد مراجعة المدير.' : 'Your provider access request is awaiting administrator review.') : providerApplication?.status === 'rejected' ? (lang === 'ar' ? 'لم تتم الموافقة على طلبك. يمكنك استخدام حسابك كمريض.' : 'Your request was not approved. You can continue as a patient.') : (lang === 'ar' ? 'يمكنك استخدام حسابك كمريض. إذا كنت مقدم خدمة، اطلب تفعيل الصلاحية من المدير.' : 'You can use your account as a patient. If you are a provider, request provider access from the administrator.')}</p>{!providerApplication && <button className="primary" onClick={requestProviderAccess}>{lang === 'ar' ? 'طلب تفعيل حساب مقدم خدمة' : 'Request provider access'}</button>}</div> : <><div className="panel"><h2>{t.submit}</h2><form onSubmit={submitFacility} className="form-grid"><label>{t.nameAr}<input name="name_ar" required/></label><label>{t.nameEn}<input name="name_en" required/></label><label>{t.region}<select name="region_id" required defaultValue=""><option value="" disabled>{t.region}</option>{regions.map(r => <option key={r.id} value={r.id}>{lang === 'ar' ? r.name_ar : r.name_en}</option>)}</select></label><label>{t.type}<select name="facility_type">{types.map(x => <option key={x} value={x}>{t[x as keyof typeof t]}</option>)}</select></label><label>{t.locality}<input name="locality"/></label><label>{t.district}<input name="district"/></label><label>{t.phone}<input name="phone" type="tel"/></label><label>{t.addressAr}<input name="address_ar"/></label><label>{t.addressEn}<input name="address_en"/></label><label>{t.descAr}<textarea name="description_ar"/></label><label>{t.descEn}<textarea name="description_en"/></label><button className="primary full" type="submit">{t.send}</button></form></div><div className="panel"><h2>{t.myRequests}</h2>{mine.length === 0 ? <p>{t.empty}</p> : mine.map(f => <div className="request-row" key={f.id}><b>{lang === 'ar' ? f.name_ar : f.name_en}</b><span className={'status ' + f.status}>{t[f.status as keyof typeof t] || f.status}</span></div>)}</div></>}</>}</main>}
-    {page === 'admin' && <main className="content"><span className="eyebrow">ADMINISTRATION</span><h1>{t.review}</h1>{!isAdmin ? <p>{t.noAccount}</p> : <><section className="panel"><h2>{lang === 'ar' ? 'طلبات تفعيل مقدمي الخدمات' : 'Provider access requests'}</h2>{providerQueue.length === 0 ? <p>{lang === 'ar' ? 'لا توجد طلبات جديدة.' : 'No pending provider requests.'}</p> : providerQueue.map(p => <div className="request-row" key={p.user_id}><b>{p.email}</b><span className="status pending">{t.pending}</span><button className="approve" onClick={() => reviewProviderAccess(p.user_id, 'approved')}>{t.approve}</button><button className="reject" onClick={() => reviewProviderAccess(p.user_id, 'rejected')}>{t.reject}</button></div>)}</section>{pending.map(f => <AdminCard key={f.id} facility={f} lang={lang} t={t} region={regionName(f.region_id)} onReview={reviewFacility}/>)}</>}</main>}
+    {page === 'support' && <main className="content narrow"><span className="eyebrow">{lang === 'ar' ? 'نحن هنا للمساعدة' : 'COMMUNITY SUPPORT'}</span><h1>{t.support}</h1>{!user ? <div className="panel"><p>{t.noAccount}</p><button className="primary" onClick={() => setPage('provider')}>{t.login}</button></div> : <><div className="panel"><h2>{lang === 'ar' ? 'أرسل طلب مساعدة' : 'Send a support request'}</h2><p>{lang === 'ar' ? 'هذه الخدمة لتوجيه الطلبات وربطك بالجهات المناسبة، وليست بديلاً عن الطوارئ أو التشخيص الطبي.' : 'This service helps route requests to relevant services; it is not an emergency service or a medical diagnosis.'}</p><form onSubmit={submitSupport} className="form-grid"><label>{t.requestType}<select name="request_type" required>{['medical_guidance','medicine_access','facility_referral','transport','other'].map(x => <option key={x} value={x}>{t[x as keyof typeof t]}</option>)}</select></label><label>{t.region}<select name="region_id" defaultValue=""><option value="">{t.allRegions}</option>{regions.map(r => <option key={r.id} value={r.id}>{lang === 'ar' ? r.name_ar : r.name_en}</option>)}</select></label><label>{t.locality}<input name="locality"/></label><label>{t.phone}<input name="contact_phone" type="tel"/></label><label className="full">{t.details}<textarea name="details" minLength={10} maxLength={2000} required/></label><button className="primary full" type="submit">{t.sendSupport}</button></form></div><div className="panel"><h2>{t.mySupport}</h2>{mySupport.length === 0 ? <p>{lang === 'ar' ? 'لا توجد طلبات حتى الآن.' : 'No requests yet.'}</p> : mySupport.map(r => <div className="request-row" key={r.id}><span>{t[r.request_type as keyof typeof t] || r.request_type}</span><span className={'status ' + r.status}>{t[r.status]}</span></div>)}</div></>}</main>}
+    {page === 'admin' && <main className="content"><span className="eyebrow">ADMINISTRATION</span><h1>{t.review}</h1>{!isAdmin ? <p>{t.noAccount}</p> : <><section className="panel"><h2>{t.supportQueue}</h2>{supportQueue.length === 0 ? <p>{lang === 'ar' ? 'لا توجد طلبات مساعدة.' : 'No support requests.'}</p> : supportQueue.map(r => <div className="request-row" key={r.id}><div><b>{t[r.request_type as keyof typeof t] || r.request_type}</b><small>{r.locality || ''} · {r.contact_phone || ''}</small><p>{r.details}</p></div><select value={r.status} onChange={e => updateSupportStatus(r.id, e.target.value as SupportRequest['status'])}>{['received','in_review','referred','closed'].map(s => <option key={s} value={s}>{t[s as keyof typeof t]}</option>)}</select></div>)}</section><section className="panel"><h2>{lang === 'ar' ? 'طلبات تفعيل مقدمي الخدمات' : 'Provider access requests'}</h2>{providerQueue.length === 0 ? <p>{lang === 'ar' ? 'لا توجد طلبات جديدة.' : 'No pending provider requests.'}</p> : providerQueue.map(p => <div className="request-row" key={p.user_id}><b>{p.email}</b><span className="status pending">{t.pending}</span><button className="approve" onClick={() => reviewProviderAccess(p.user_id, 'approved')}>{t.approve}</button><button className="reject" onClick={() => reviewProviderAccess(p.user_id, 'rejected')}>{t.reject}</button></div>)}</section>{pending.map(f => <AdminCard key={f.id} facility={f} lang={lang} t={t} region={regionName(f.region_id)} onReview={reviewFacility}/>)}</>}</main>}
     <footer><div className="footer-brand"><HeartPulse/> DARFUR HEALTH</div><p>{t.safety}</p><small>© {new Date().getFullYear()} DARFUR HEALTH</small></footer>
   </div>
 }
