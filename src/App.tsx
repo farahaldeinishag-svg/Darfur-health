@@ -16,7 +16,7 @@ const copy = {
     search: 'ابحث باسم المرفق أو المنطقة أو المحلية', allRegions: 'كل ولايات دارفور', allTypes: 'كل أنواع المرافق',
     explore: 'استكشف الدليل', listed: 'مرفق صحي معتمد', regions: 'ولايات دارفور', community: 'منصة مجتمعية',
     directoryTitle: 'الدليل الصحي', empty: 'لا توجد مرافق منشورة بعد. نعمل على بناء دليل موثوق بمشاركة المجتمع.',
-    login: 'دخول / تسجيل', email: 'البريد الإلكتروني', password: 'كلمة المرور', signIn: 'دخول', signUp: 'إنشاء حساب',
+    login: 'دخول / تسجيل', email: 'البريد الإلكتروني', password: 'كلمة المرور', signIn: 'دخول', signUp: 'إنشاء حساب', otp: 'رمز التحقق المكوّن من 6 أرقام', sendOtp: 'إرسال رمز التحقق', verifyOtp: 'تأكيد الرمز والدخول', resendOtp: 'إرسال رمز جديد',
     logout: 'خروج', submit: 'إضافة مرفق صحي', nameAr: 'اسم المرفق بالعربية', nameEn: 'اسم المرفق بالإنجليزية',
     region: 'الولاية', type: 'نوع المرفق', locality: 'المحلية', district: 'الحي / المنطقة',
     phone: 'رقم الهاتف', addressAr: 'العنوان بالعربية', addressEn: 'العنوان بالإنجليزية',
@@ -34,7 +34,7 @@ const copy = {
     search: 'Search facility, region or locality', allRegions: 'All Darfur states', allTypes: 'All facility types',
     explore: 'Explore directory', listed: 'Approved facilities', regions: 'Darfur states', community: 'Community platform',
     directoryTitle: 'Health directory', empty: 'No facilities have been published yet. We are building a trusted community directory.',
-    login: 'Sign in / Register', email: 'Email address', password: 'Password', signIn: 'Sign in', signUp: 'Create account',
+    login: 'Sign in / Register', email: 'Email address', password: 'Password', signIn: 'Sign in', signUp: 'Create account', otp: '6-digit verification code', sendOtp: 'Send verification code', verifyOtp: 'Verify code and sign in', resendOtp: 'Send a new code',
     logout: 'Sign out', submit: 'Add a health facility', nameAr: 'Facility name (Arabic)', nameEn: 'Facility name (English)',
     region: 'State', type: 'Facility type', locality: 'Locality', district: 'District / Area',
     phone: 'Phone number', addressAr: 'Address (Arabic)', addressEn: 'Address (English)',
@@ -63,6 +63,7 @@ export default function App() {
   const [typeFilter, setTypeFilter] = useState('')
   const [message, setMessage] = useState('')
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login')
+  const [otpSent, setOtpSent] = useState(false)
   const [mobileMenu, setMobileMenu] = useState(false)
 
   async function refresh() {
@@ -108,13 +109,23 @@ export default function App() {
       (!typeFilter || f.facility_type === typeFilter)
   }), [facilities, query, regionFilter, typeFilter])
   async function authenticate(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); if (!supabase) return
+    e.preventDefault()
+    if (!supabase) return
     const data = new FormData(e.currentTarget)
-    const email = String(data.get('email')); const password = String(data.get('password'))
-    const result = authMode === 'login'
-      ? await supabase.auth.signInWithPassword({ email, password })
-      : await supabase.auth.signUp({ email, password })
-    setMessage(result.error?.message || (authMode === 'signup' ? 'Check your email to confirm your account.' : ''))
+    const email = String(data.get('email') || '').trim()
+    if (!otpSent) {
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: { shouldCreateUser: true }
+      })
+      setMessage(error?.message || (lang === 'ar' ? 'أرسلنا رمز التحقق إلى بريدك الإلكتروني. افحص الوارد والرسائل غير المرغوب فيها.' : 'A verification code was sent to your email. Check your inbox and spam folder.'))
+      if (!error) setOtpSent(true)
+      return
+    }
+    const token = String(data.get('token') || '').trim()
+    const { error } = await supabase.auth.verifyOtp({ email, token, type: 'email' })
+    setMessage(error?.message || (lang === 'ar' ? 'تم التحقق وتسجيل الدخول بنجاح.' : 'Verification successful. You are signed in.'))
+    if (!error) setOtpSent(false)
   }
   async function submitFacility(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); if (!supabase || !user) return
@@ -152,7 +163,7 @@ export default function App() {
       <section className="home-info"><div><span className="eyebrow">{lang === 'ar' ? 'اكتشف الخدمات' : 'DISCOVER SERVICES'}</span><h2>{t.directoryTitle}</h2><p>{t.safety}</p><button className="text-button" onClick={() => setPage('directory')}>{t.explore} ←</button></div><div className="region-grid">{regions.map(r => <button key={r.id} onClick={() => {setRegionFilter(String(r.id));setPage('directory')}}><MapPin/><span>{lang === 'ar' ? r.name_ar : r.name_en}</span></button>)}</div></section></>}
     {page === 'directory' && <main className="content"><div className="section-heading"><div><span className="eyebrow">{lang === 'ar' ? 'اعثر على الرعاية' : 'FIND CARE'}</span><h1>{t.directoryTitle}</h1></div><span className="result-count">{filtered.length} {lang === 'ar' ? 'نتيجة' : 'results'}</span></div><div className="filters"><label className="searchbox"><Search/><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t.search}/></label><select value={regionFilter} onChange={e => setRegionFilter(e.target.value)}><option value="">{t.allRegions}</option>{regions.map(r => <option key={r.id} value={r.id}>{lang === 'ar' ? r.name_ar : r.name_en}</option>)}</select><select value={typeFilter} onChange={e => setTypeFilter(e.target.value)}><option value="">{t.allTypes}</option>{types.map(x => <option key={x} value={x}>{t[x as keyof typeof t]}</option>)}</select></div>
       {loading ? <p className="empty">{t.loading}</p> : filtered.length === 0 ? <div className="empty-state"><Building2 size={42}/><h3>{t.empty}</h3><p>{t.safety}</p></div> : <div className="facility-grid">{filtered.map(f => <article className="facility-card" key={f.id}><div className="facility-icon"><Building2/></div><span className="type-tag">{t[f.facility_type as keyof typeof t] || f.facility_type}</span><h3>{lang === 'ar' ? f.name_ar : f.name_en || f.name_ar}</h3><p><MapPin size={15}/>{regionName(f.region_id)}{f.locality ? ' · ' + f.locality : ''}</p>{(lang === 'ar' ? f.description_ar : f.description_en) && <p className="description">{lang === 'ar' ? f.description_ar : f.description_en}</p>}{f.phone && <a className="call-link" href={'tel:' + f.phone}><Phone size={16}/>{t.call}</a>}</article>)}</div>}</main>}
-    {page === 'provider' && <main className="content narrow"><span className="eyebrow">{lang === 'ar' ? 'بوابة مقدمي الخدمات' : 'PROVIDER PORTAL'}</span><h1>{t.provider}</h1>{!user ? <div className="panel"><h2>{t.login}</h2><form onSubmit={authenticate} className="form-grid"><label>{t.email}<input name="email" type="email" required/></label><label>{t.password}<input name="password" type="password" minLength={6} required/></label><button className="primary full" type="submit">{authMode === 'login' ? t.signIn : t.signUp}</button></form><button className="text-button" onClick={() => setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? t.signUp : t.signIn}</button></div> : <><div className="panel"><h2>{t.submit}</h2><form onSubmit={submitFacility} className="form-grid"><label>{t.nameAr}<input name="name_ar" required/></label><label>{t.nameEn}<input name="name_en" required/></label><label>{t.region}<select name="region_id" required defaultValue=""><option value="" disabled>{t.region}</option>{regions.map(r => <option key={r.id} value={r.id}>{lang === 'ar' ? r.name_ar : r.name_en}</option>)}</select></label><label>{t.type}<select name="facility_type">{types.map(x => <option key={x} value={x}>{t[x as keyof typeof t]}</option>)}</select></label><label>{t.locality}<input name="locality"/></label><label>{t.district}<input name="district"/></label><label>{t.phone}<input name="phone" type="tel"/></label><label>{t.addressAr}<input name="address_ar"/></label><label>{t.addressEn}<input name="address_en"/></label><label>{t.descAr}<textarea name="description_ar"/></label><label>{t.descEn}<textarea name="description_en"/></label><button className="primary full" type="submit">{t.send}</button></form></div><div className="panel"><h2>{t.myRequests}</h2>{mine.length === 0 ? <p>{t.empty}</p> : mine.map(f => <div className="request-row" key={f.id}><b>{lang === 'ar' ? f.name_ar : f.name_en}</b><span className={'status ' + f.status}>{t[f.status as keyof typeof t] || f.status}</span></div>)}</div></>}</main>}
+    {page === 'provider' && <main className="content narrow"><span className="eyebrow">{lang === 'ar' ? 'بوابة مقدمي الخدمات' : 'PROVIDER PORTAL'}</span><h1>{t.provider}</h1>{!user ? <div className="panel"><h2>{t.login}</h2><form onSubmit={authenticate} className="form-grid"><label>{t.email}<input name="email" type="email" autoComplete="email" required/></label>{otpSent && <label>{t.otp}<input name="token" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} minLength={6} required/></label>}<button className="primary full" type="submit">{otpSent ? t.verifyOtp : t.sendOtp}</button></form>{otpSent && <button className="text-button" onClick={() => setOtpSent(false)}>{t.resendOtp}</button>}</div> : <><div className="panel"><h2>{t.submit}</h2><form onSubmit={submitFacility} className="form-grid"><label>{t.nameAr}<input name="name_ar" required/></label><label>{t.nameEn}<input name="name_en" required/></label><label>{t.region}<select name="region_id" required defaultValue=""><option value="" disabled>{t.region}</option>{regions.map(r => <option key={r.id} value={r.id}>{lang === 'ar' ? r.name_ar : r.name_en}</option>)}</select></label><label>{t.type}<select name="facility_type">{types.map(x => <option key={x} value={x}>{t[x as keyof typeof t]}</option>)}</select></label><label>{t.locality}<input name="locality"/></label><label>{t.district}<input name="district"/></label><label>{t.phone}<input name="phone" type="tel"/></label><label>{t.addressAr}<input name="address_ar"/></label><label>{t.addressEn}<input name="address_en"/></label><label>{t.descAr}<textarea name="description_ar"/></label><label>{t.descEn}<textarea name="description_en"/></label><button className="primary full" type="submit">{t.send}</button></form></div><div className="panel"><h2>{t.myRequests}</h2>{mine.length === 0 ? <p>{t.empty}</p> : mine.map(f => <div className="request-row" key={f.id}><b>{lang === 'ar' ? f.name_ar : f.name_en}</b><span className={'status ' + f.status}>{t[f.status as keyof typeof t] || f.status}</span></div>)}</div></>}</main>}
     {page === 'admin' && <main className="content"><span className="eyebrow">ADMINISTRATION</span><h1>{t.review}</h1>{!isAdmin ? <p>{t.noAccount}</p> : pending.map(f => <AdminCard key={f.id} facility={f} lang={lang} t={t} region={regionName(f.region_id)} onReview={reviewFacility}/>)}</main>}
     <footer><div className="footer-brand"><HeartPulse/> DARFUR HEALTH</div><p>{t.safety}</p><small>© {new Date().getFullYear()} DARFUR HEALTH</small></footer>
   </div>
