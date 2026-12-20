@@ -63,7 +63,6 @@ export default function App() {
   const [regionFilter, setRegionFilter] = useState('')
   const [typeFilter, setTypeFilter] = useState('')
   const [message, setMessage] = useState('')
-  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login')
   const [otpSent, setOtpSent] = useState(false)
   const [providerApplication, setProviderApplication] = useState<ProviderApplication | null>(null)
   const [providerQueue, setProviderQueue] = useState<ProviderApplication[]>([])
@@ -80,7 +79,7 @@ export default function App() {
     setLoading(false)
   }
   async function loadPrivate(currentUser: any) {
-    if (!supabase || !currentUser) { setMine([]); setPending([]); setIsAdmin(false); return }
+    if (!supabase || !currentUser) { setMine([]); setPending([]); setProviderApplication(null); setProviderQueue([]); setIsAdmin(false); return }
     const [{ data: own }, { data: role }, { data: provider }] = await Promise.all([
       supabase.from('health_facilities').select('*').eq('owner_id', currentUser.id).order('created_at', { ascending: false }),
       supabase.from('admin_roles').select('user_id').eq('user_id', currentUser.id).maybeSingle(),
