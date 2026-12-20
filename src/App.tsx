@@ -111,7 +111,7 @@ export default function App() {
     return () => listener.subscription.unsubscribe()
   }, [])
   const filtered = useMemo(() => facilities.filter(f => {
-    const text = [f.name_ar, f.name_en, f.locality, f.district].filter(Boolean).join(' ').toLowerCase()
+    const text = [f.name_ar, f.name_en, f.locality, f.district, f.address_ar, f.address_en, f.phone, f.description_ar, f.description_en].filter(Boolean).join(' ').toLowerCase()
     return (!query || text.includes(query.toLowerCase())) &&
       (!regionFilter || String(f.region_id) === regionFilter) &&
       (!typeFilter || f.facility_type === typeFilter)
@@ -158,7 +158,8 @@ export default function App() {
   }
   async function submitFacility(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); if (!supabase || !user || (!isAdmin && providerApplication?.status !== 'approved')) { setMessage(lang === 'ar' ? 'يجب موافقة المدير على حساب مقدم الخدمة أولاً.' : 'Administrator approval is required before submitting facilities.'); return }
-    const d = new FormData(e.currentTarget)
+    const form = e.currentTarget
+    const d = new FormData(form)
     const payload = {
       owner_id: user.id, region_id: Number(d.get('region_id')), name_ar: d.get('name_ar'), name_en: d.get('name_en'),
       facility_type: d.get('facility_type'), locality: d.get('locality'), district: d.get('district'),
@@ -167,7 +168,7 @@ export default function App() {
     }
     const { error } = await supabase.from('health_facilities').insert(payload)
     setMessage(error?.message || (lang === 'ar' ? 'تم إرسال الطلب للمراجعة.' : 'Submission sent for review.'))
-    if (!error) { e.currentTarget.reset(); loadPrivate(user) }
+    if (!error) { form.reset(); loadPrivate(user) }
   }
   async function reviewFacility(id: string, action: 'approved' | 'rejected', note: string) {
     if (!supabase) return
