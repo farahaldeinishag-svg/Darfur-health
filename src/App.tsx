@@ -9,6 +9,7 @@ type Facility = {
   phone: string | null; description_ar: string | null; description_en: string | null; status: string
 }
 const types = ['hospital', 'clinic', 'pharmacy', 'laboratory', 'home_care', 'blood_service', 'other']
+type ProviderApplication = { user_id: string; email: string; status: 'pending' | 'approved' | 'rejected'; requested_at: string }
 const copy = {
   ar: {
     home: 'الرئيسية', directory: 'الدليل الصحي', provider: 'مقدمو الخدمات', admin: 'الإدارة',
@@ -64,6 +65,8 @@ export default function App() {
   const [message, setMessage] = useState('')
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login')
   const [otpSent, setOtpSent] = useState(false)
+  const [providerApplication, setProviderApplication] = useState<ProviderApplication | null>(null)
+  const [providerQueue, setProviderQueue] = useState<ProviderApplication[]>([])
   const [mobileMenu, setMobileMenu] = useState(false)
 
   async function refresh() {
@@ -78,16 +81,22 @@ export default function App() {
   }
   async function loadPrivate(currentUser: any) {
     if (!supabase || !currentUser) { setMine([]); setPending([]); setIsAdmin(false); return }
-    const [{ data: own }, { data: role }] = await Promise.all([
+    const [{ data: own }, { data: role }, { data: provider }] = await Promise.all([
       supabase.from('health_facilities').select('*').eq('owner_id', currentUser.id).order('created_at', { ascending: false }),
-      supabase.from('admin_roles').select('user_id').eq('user_id', currentUser.id).maybeSingle()
+      supabase.from('admin_roles').select('user_id').eq('user_id', currentUser.id).maybeSingle(),
+      supabase.from('provider_applications').select('*').eq('user_id', currentUser.id).maybeSingle()
     ])
     setMine(own || [])
+    setProviderApplication(provider || null)
     setIsAdmin(Boolean(role))
     if (role) {
-      const { data } = await supabase.from('health_facilities').select('*').order('created_at', { ascending: false })
+      const [{ data }, { data: applicants }] = await Promise.all([
+        supabase.from('health_facilities').select('*').order('created_at', { ascending: false }),
+        supabase.from('provider_applications').select('*').eq('status', 'pending').order('requested_at')
+      ])
       setPending(data || [])
-    } else setPending([])
+      setProviderQueue(applicants || [])
+    } else { setPending([]); setProviderQueue([]) }
   }
   useEffect(() => {
     refresh()
@@ -108,11 +117,32 @@ export default function App() {
       (!regionFilter || String(f.region_id) === regionFilter) &&
       (!typeFilter || f.facility_type === typeFilter)
   }), [facilities, query, regionFilter, typeFilter])
+  async function signInAdminWithGoogle() {
+    if (!supabase) return
+    const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } })
+    if (error) setMessage(error.message)
+  }
+  async function requestProviderAccess() {
+    if (!supabase || !user) return
+    const { error } = await supabase.from('provider_applications').insert({ user_id: user.id, email: user.email, status: 'pending' })
+    setMessage(error ? error.message : (lang === 'ar' ? 'تم إرسال طلب صفة مقدم خدمة إلى المدير.' : 'Provider access request sent to the administrator.'))
+    if (!error) loadPrivate(user)
+  }
+  async function reviewProviderAccess(id: string, action: 'approved' | 'rejected') {
+    if (!supabase || !user) return
+    const { error } = await supabase.from('provider_applications').update({ status: action, reviewed_at: new Date().toISOString(), reviewed_by: user.id }).eq('user_id', id)
+    setMessage(error ? error.message : (lang === 'ar' ? 'تم تحديث طلب مقدم الخدمة.' : 'Provider application updated.'))
+    if (!error) loadPrivate(user)
+  }
   async function authenticate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!supabase) return
     const data = new FormData(e.currentTarget)
     const email = String(data.get('email') || '').trim()
+    if (email.toLowerCase() === 'farahaldeinishag@gmail.com') {
+      setMessage(lang === 'ar' ? 'دخول المدير يكون عبر زر Google فقط.' : 'Administrator must sign in using Google.')
+      return
+    }
     if (!otpSent) {
       const { error } = await supabase.auth.signInWithOtp({
         email,
@@ -128,7 +158,7 @@ export default function App() {
     if (!error) setOtpSent(false)
   }
   async function submitFacility(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); if (!supabase || !user) return
+    e.preventDefault(); if (!supabase || !user || (!isAdmin && providerApplication?.status !== 'approved')) { setMessage(lang === 'ar' ? 'يجب موافقة المدير على حساب مقدم الخدمة أولاً.' : 'Administrator approval is required before submitting facilities.'); return }
     const d = new FormData(e.currentTarget)
     const payload = {
       owner_id: user.id, region_id: Number(d.get('region_id')), name_ar: d.get('name_ar'), name_en: d.get('name_en'),
