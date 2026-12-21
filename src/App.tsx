@@ -131,8 +131,10 @@ export default function App() {
       loadPrivate(data.session?.user || null)
     })
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user || null)
-      loadPrivate(session?.user || null)
+      const nextUser = session?.user || null
+      setUser(nextUser)
+      // Defer database work until the Supabase auth callback releases its internal lock.
+      window.setTimeout(() => { void loadPrivate(nextUser) }, 0)
     })
     return () => listener.subscription.unsubscribe()
   }, [])
@@ -143,9 +145,19 @@ export default function App() {
       (!typeFilter || f.facility_type === typeFilter)
   }), [facilities, query, regionFilter, typeFilter])
   async function signInAdminWithGoogle() {
-    if (!supabase) return
-    const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } })
-    if (error) setMessage(error.message)
+    if (!supabase) {
+      setMessage(lang === 'ar' ? 'الاتصال بقاعدة البيانات غير مكتمل.' : 'Database connection is not configured.')
+      return
+    }
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.origin }
+      })
+      if (error) setMessage(error.message)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : (lang === 'ar' ? 'تعذر بدء تسجيل الدخول عبر Google.' : 'Could not start Google sign-in.'))
+    }
   }
   async function requestProviderAccess() {
     if (!supabase || !user) return
@@ -164,10 +176,6 @@ export default function App() {
     if (!supabase) return
     const data = new FormData(e.currentTarget)
     const email = String(data.get('email') || '').trim()
-    if (email.toLowerCase() === 'farahaldeinishag@gmail.com') {
-      setMessage(lang === 'ar' ? 'دخول المدير يكون عبر زر Google فقط.' : 'Administrator must sign in using Google.')
-      return
-    }
     if (!otpSent) {
       const { error } = await supabase.auth.signInWithOtp({
         email,
