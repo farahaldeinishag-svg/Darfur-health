@@ -9,7 +9,7 @@ type Facility = {
   phone: string | null; whatsapp: string | null; website: string | null; services_ar: string | null; services_en: string | null; working_hours: string | null; description_ar: string | null; description_en: string | null; status: string
 }
 const types = ['hospital', 'clinic', 'pharmacy', 'laboratory', 'home_care', 'blood_service', 'other']
-type ProviderApplication = { user_id: string; email: string; status: 'pending' | 'approved' | 'rejected'; requested_at: string }
+type ProviderApplication = { user_id: string; email: string; status: 'pending' | 'approved' | 'rejected'; requested_at: string; provider_type?: string | null; organization_name?: string | null; region_id?: number | null; locality?: string | null; contact_phone?: string | null; applicant_note?: string | null }
 type SupportRequest = { id: string; user_id: string; region_id: number | null; request_type: string; contact_phone: string | null; locality: string | null; details: string; status: 'received' | 'in_review' | 'referred' | 'closed'; created_at: string }
 type Branch = { id: string; facility_id: string; name_ar: string; name_en: string | null; locality: string | null; address_ar: string | null; address_en: string | null; phone: string | null; working_hours: string | null; status: 'pending' | 'approved' | 'rejected' }
 type Staff = { id: string; facility_id: string; branch_id: string | null; user_id: string; email: string; role: 'branch_manager' | 'receptionist' | 'accountant' | 'staff'; status: 'active' | 'suspended' }
