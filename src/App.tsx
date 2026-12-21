@@ -144,21 +144,6 @@ export default function App() {
       (!regionFilter || String(f.region_id) === regionFilter) &&
       (!typeFilter || f.facility_type === typeFilter)
   }), [facilities, query, regionFilter, typeFilter])
-  async function signInAdminWithGoogle() {
-    if (!supabase) {
-      setMessage(lang === 'ar' ? 'الاتصال بقاعدة البيانات غير مكتمل.' : 'Database connection is not configured.')
-      return
-    }
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: window.location.origin }
-      })
-      if (error) setMessage(error.message)
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : (lang === 'ar' ? 'تعذر بدء تسجيل الدخول عبر Google.' : 'Could not start Google sign-in.'))
-    }
-  }
   async function requestProviderAccess() {
     if (!supabase || !user) return
     const { error } = await supabase.from('provider_applications').insert({ user_id: user.id, email: user.email, status: 'pending' })
